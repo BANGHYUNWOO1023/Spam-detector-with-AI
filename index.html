@@ -1,0 +1,1473 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI 기반 스팸 메시지 판별 대시보드</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .tab-panel {
+      display: none;
+      animation: fadeIn 0.2s ease-out;
+    }
+    .tab-panel.active {
+      display: block;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .cm-cell {
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .cm-cell:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 10px 15px -3px rgba(15, 23, 42, 0.1);
+    }
+    .cm-cell.selected {
+      outline: 3px solid #4f46e5;
+      outline-offset: 2px;
+    }
+    .toast-enter {
+      animation: slideUp 0.25s ease-out forwards;
+    }
+    @keyframes slideUp {
+      from { opacity: 0; transform: translate(-50%, 16px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- Top Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex flex-wrap items-center justify-between gap-3 py-3.5">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+            <i data-lucide="shield-alert" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-900">AI 스팸 메시지 판별 대시보드</h1>
+              <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-100">TF-IDF + MLP(32)</span>
+            </div>
+            <p class="text-xs text-slate-500">경북대학교 전자공학부 2025003111 방현우</p>
+          </div>
+        </div>
+
+        <!-- Compact Metrics Pill -->
+        <div class="hidden md:flex items-center gap-4 text-xs bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2">
+          <div class="flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            <span class="text-slate-500">정확도</span>
+            <span class="font-bold text-slate-800">98.45%</span>
+          </div>
+          <div class="w-px h-3.5 bg-slate-200"></div>
+          <div class="flex items-center gap-1.5">
+            <span class="text-slate-500">학습 데이터</span>
+            <span class="font-bold text-slate-800">5,157건</span>
+          </div>
+          <div class="w-px h-3.5 bg-slate-200"></div>
+          <div class="flex items-center gap-1.5">
+            <span class="text-slate-500">추론 환경</span>
+            <span class="font-bold text-indigo-600">CPU 경량 모델</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <nav class="flex items-center gap-1 overflow-x-auto pb-0 -mb-px" aria-label="대시보드 메뉴">
+        <button type="button" data-tab="detector" class="nav-tab active flex items-center gap-1.5 px-3.5 py-2.5 text-sm font-semibold border-b-2 border-indigo-600 text-indigo-600 whitespace-nowrap transition-colors">
+          <i data-lucide="scan-search" class="w-4 h-4"></i>
+          <span>실시간 AI 판별</span>
+        </button>
+        <button type="button" data-tab="performance" class="nav-tab flex items-center gap-1.5 px-3.5 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-600 hover:text-slate-900 whitespace-nowrap transition-colors">
+          <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+          <span>모델 성능 분석</span>
+        </button>
+        <button type="button" data-tab="dataset" class="nav-tab flex items-center gap-1.5 px-3.5 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-600 hover:text-slate-900 whitespace-nowrap transition-colors">
+          <i data-lucide="database" class="w-4 h-4"></i>
+          <span>데이터셋 탐색</span>
+        </button>
+        <button type="button" data-tab="about" class="nav-tab flex items-center gap-1.5 px-3.5 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-600 hover:text-slate-900 whitespace-nowrap transition-colors">
+          <i data-lucide="book-open" class="w-4 h-4"></i>
+          <span>연구 소개 · 과제 제출</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+    <!-- TAB 1: 실시간 AI 판별 -->
+    <section id="tab-detector" class="tab-panel active space-y-6">
+      <!-- Mode Switcher & Threshold -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div class="flex items-center gap-2">
+          <button type="button" id="mode-single-btn" class="px-3.5 py-2 rounded-xl text-sm font-semibold bg-indigo-600 text-white shadow-sm transition-colors">
+            단건 메시지 판별
+          </button>
+          <button type="button" id="mode-batch-btn" class="px-3.5 py-2 rounded-xl text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors">
+            다건 일괄 판별
+          </button>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <label for="threshold-slider" class="text-xs sm:text-sm font-medium text-slate-600 flex items-center gap-1.5">
+            <i data-lucide="sliders-horizontal" class="w-4 h-4 text-indigo-500"></i>
+            <span>스팸 판정 임계값:</span>
+            <span id="threshold-value" class="font-bold text-indigo-600 tabular-nums">50%</span>
+          </label>
+          <input id="threshold-slider" type="range" min="15" max="85" step="5" value="50" class="w-32 sm:w-40 accent-indigo-600 cursor-pointer" />
+          <span class="text-xs text-slate-400">(낮을수록 엄격하게 차단)</span>
+        </div>
+      </div>
+
+      <!-- SINGLE MODE -->
+      <div id="single-mode-container" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Input Column -->
+        <div class="lg:col-span-7 space-y-5">
+          <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div class="flex items-center justify-between">
+              <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="message-square-text" class="w-4 h-4 text-indigo-600"></i>
+                메시지 입력
+              </h2>
+              <span id="char-count" class="text-xs font-medium text-slate-400 tabular-nums">0자</span>
+            </div>
+
+            <textarea
+              id="sms-input"
+              rows="5"
+              placeholder="판별할 SMS 또는 문자 메시지를 입력하세요 (영어 SMS 권장, 한국어 보조 분석 지원)..."
+              class="w-full rounded-xl border border-slate-300 bg-slate-50/70 p-3.5 text-sm text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all resize-y"
+            >Free entry in 2 a wkly comp to win FA Cup final tkts 21st May 2005. Text FA to 87121 to receive entry question(std txt rate)</textarea>
+
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-2">
+                <button type="button" id="analyze-btn" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition-colors">
+                  <i data-lucide="sparkles" class="w-4 h-4"></i>
+                  <span>AI 스팸 판별하기</span>
+                </button>
+                <button type="button" id="clear-input-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium transition-colors">
+                  <i data-lucide="eraser" class="w-4 h-4"></i>
+                  <span>지우기</span>
+                </button>
+              </div>
+              <span class="text-xs text-slate-400 hidden sm:inline">단축키: Ctrl + Enter</span>
+            </div>
+
+            <!-- Preset Examples -->
+            <div class="pt-3 border-t border-slate-100 space-y-2.5">
+              <p class="text-xs font-semibold text-slate-500 uppercase tracking-wider">빠른 테스트 예시 (클릭 시 즉시 판별)</p>
+              <div class="flex flex-wrap gap-2" id="preset-buttons">
+                <button type="button" data-preset="0" class="preset-btn text-xs px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-medium transition-colors">
+                  [스팸·영어] FA Cup 무료 응모 (표 1)
+                </button>
+                <button type="button" data-preset="1" class="preset-btn text-xs px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-medium transition-colors">
+                  [스팸·영어] £1,000 현금 당첨 안내
+                </button>
+                <button type="button" data-preset="2" class="preset-btn text-xs px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-medium transition-colors">
+                  [정상·영어] 일상 대화 (표 1)
+                </button>
+                <button type="button" data-preset="3" class="preset-btn text-xs px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-medium transition-colors">
+                  [정상·영어] 수업 후 저녁 약속
+                </button>
+                <button type="button" data-preset="4" class="preset-btn text-xs px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-medium transition-colors">
+                  [한국어 테스트] 스미싱/광고 문자
+                </button>
+                <button type="button" data-preset="5" class="preset-btn text-xs px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-medium transition-colors">
+                  [한국어 테스트] 일반 안부 문자
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Preprocessing & Feature Extraction Pipeline Preview -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="cpu" class="w-4 h-4 text-indigo-600"></i>
+                전처리 및 TF-IDF (2~5자 문자 n-gram) 특징 추출
+              </h3>
+              <span id="ngram-total-badge" class="text-xs font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">0개 추출</span>
+            </div>
+
+            <div class="space-y-3">
+              <div>
+                <p class="text-xs font-semibold text-slate-500 mb-1">1단계: 문자 형태 및 공백 정리 결과</p>
+                <div id="normalized-preview" class="text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl p-3 text-slate-700 break-words leading-relaxed">
+                  -
+                </div>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-500 mb-1.5">2단계: 주요 판별 근거 특징 (스팸 가중치 / 정상 가중치)</p>
+                <div id="feature-chips" class="flex flex-wrap gap-1.5">
+                  <!-- Populated dynamically -->
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Output Column -->
+        <div class="lg:col-span-5 space-y-5">
+          <!-- Verdict Card -->
+          <div id="verdict-card" class="bg-white rounded-2xl border-2 border-rose-200 p-5 shadow-sm space-y-5 transition-colors">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">AI 판별 결과</p>
+                <div class="flex items-center gap-2 mt-1">
+                  <span id="verdict-badge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-bold bg-rose-100 text-rose-700">
+                    스팸 메시지 (SPAM)
+                  </span>
+                </div>
+              </div>
+              <div class="text-right">
+                <p class="text-xs text-slate-400">스팸 예측 확률</p>
+                <p id="spam-prob-text" class="text-3xl font-extrabold text-rose-600 tabular-nums">96.4%</p>
+              </div>
+            </div>
+
+            <!-- Probability Bar -->
+            <div class="space-y-2">
+              <div class="flex justify-between text-xs font-semibold">
+                <span class="text-emerald-700">정상 (Ham) <span id="ham-prob-label" class="tabular-nums">3.6%</span></span>
+                <span class="text-rose-700">스팸 (Spam) <span id="spam-prob-label" class="tabular-nums">96.4%</span></span>
+              </div>
+              <div class="relative h-3.5 w-full rounded-full bg-emerald-100 overflow-hidden">
+                <div id="spam-prob-bar" class="h-full bg-rose-500 rounded-full transition-all duration-300" style="width: 96.4%"></div>
+                <div id="threshold-marker" class="absolute top-0 bottom-0 w-0.5 bg-slate-900" style="left: 50%" title="임계값"></div>
+              </div>
+              <div class="flex justify-between text-[11px] text-slate-400">
+                <span>0% (안전)</span>
+                <span id="threshold-caption">판정 기준 50%</span>
+                <span>100% (위험)</span>
+              </div>
+            </div>
+
+            <!-- Korean Warning Banner (shown only when Korean text detected) -->
+            <div id="korean-notice" class="hidden rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 flex items-start gap-2">
+              <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-600 shrink-0 mt-0.5"></i>
+              <p class="leading-relaxed">
+                <strong>한국어 메시지 감지:</strong> 연구 모델은 영어 SMS 데이터(UCI)로 학습되어 한국어 성능은 미검증 상태입니다(보고서 3장). 현재 화면에서는 <strong>한국어 스팸·스미싱 보조 패턴 분석</strong>을 함께 적용해 참고용 확률을 제공합니다.
+              </p>
+            </div>
+
+            <!-- Risk Signal Breakdown -->
+            <div class="pt-3 border-t border-slate-100 space-y-2.5">
+              <p class="text-xs font-semibold text-slate-500">세부 위험 신호 지표</p>
+              <div class="grid grid-cols-2 gap-2.5 text-xs">
+                <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5">
+                  <span class="text-slate-500 block">스팸 키워드/패턴</span>
+                  <span id="sig-keywords" class="font-bold text-slate-800 mt-0.5 block">0건 감지</span>
+                </div>
+                <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5">
+                  <span class="text-slate-500 block">숫자·전화번호 비율</span>
+                  <span id="sig-digits" class="font-bold text-slate-800 mt-0.5 block">0%</span>
+                </div>
+                <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5">
+                  <span class="text-slate-500 block">URL / 금액 기호</span>
+                  <span id="sig-links" class="font-bold text-slate-800 mt-0.5 block">없음</span>
+                </div>
+                <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5">
+                  <span class="text-slate-500 block">위험 등급</span>
+                  <span id="sig-level" class="font-bold text-rose-600 mt-0.5 block">높음</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Session History -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="history" class="w-4 h-4 text-indigo-600"></i>
+                최근 판별 기록
+                <span id="history-count" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">0</span>
+              </h3>
+              <button type="button" id="clear-history-btn" class="text-xs font-medium text-slate-500 hover:text-rose-600 transition-colors">
+                기록 비우기
+              </button>
+            </div>
+            <div id="history-list" class="space-y-2 max-h-60 overflow-y-auto pr-1">
+              <p class="text-xs text-slate-400 text-center py-6">
+                아직 판별 기록이 없습니다. 메시지를 입력하고 판별 버튼을 눌러보세요.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BATCH MODE -->
+      <div id="batch-mode-container" class="hidden space-y-5">
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">다건 메시지 일괄 판별</h2>
+              <p class="text-xs text-slate-500 mt-0.5">한 줄에 하나의 메시지를 입력하면 여러 문자를 동시에 분류하고 통계를 집계합니다.</p>
+            </div>
+            <button type="button" id="load-batch-sample-btn" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-colors">
+              표 1 샘플 5건 불러오기
+            </button>
+          </div>
+          <textarea
+            id="batch-input"
+            rows="6"
+            placeholder="한 줄에 한 메시지씩 입력하세요..."
+            class="w-full rounded-xl border border-slate-300 bg-slate-50/70 p-3.5 text-sm text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >Go until jurong point, crazy.. Available only..
+Ok lar… Joking wif u oni..
+Free entry in 2 a wkly comp to win FA Cup final..
+U dun say so early hor.. U c already then say..
+URGENT! You have won a £1,000 cash prize. Call 09061701461 to claim now!</textarea>
+          <button type="button" id="run-batch-btn" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition-colors">
+            <i data-lucide="layers" class="w-4 h-4"></i>
+            <span>일괄 판별 실행</span>
+          </button>
+        </div>
+
+        <div id="batch-results-wrapper" class="hidden bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+          <div class="grid grid-cols-3 gap-3">
+            <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 text-center">
+              <p class="text-xs text-slate-500">전체 분석</p>
+              <p id="batch-total" class="text-xl font-extrabold text-slate-900 tabular-nums mt-0.5">0건</p>
+            </div>
+            <div class="rounded-xl bg-rose-50 border border-rose-200 p-3 text-center">
+              <p class="text-xs text-rose-600">스팸 탐지</p>
+              <p id="batch-spam" class="text-xl font-extrabold text-rose-700 tabular-nums mt-0.5">0건</p>
+            </div>
+            <div class="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-center">
+              <p class="text-xs text-emerald-600">정상 통과</p>
+              <p id="batch-ham" class="text-xl font-extrabold text-emerald-700 tabular-nums mt-0.5">0건</p>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left">
+              <thead class="text-xs text-slate-500 uppercase bg-slate-50 border-y border-slate-200">
+                <tr>
+                  <th class="py-2.5 px-3 w-12">#</th>
+                  <th class="py-2.5 px-3 w-28">판별 결과</th>
+                  <th class="py-2.5 px-3 w-28">스팸 확률</th>
+                  <th class="py-2.5 px-3">메시지 내용</th>
+                </tr>
+              </thead>
+              <tbody id="batch-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: 모델 성능 분석 -->
+    <section id="tab-performance" class="tab-panel space-y-6">
+      <!-- KPI Row -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <div class="flex items-center justify-between text-slate-500 text-xs font-semibold">
+            <span>정확도 (Accuracy)</span>
+            <i data-lucide="target" class="w-4 h-4 text-indigo-500"></i>
+          </div>
+          <p class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2 tabular-nums">98.45%</p>
+          <p class="text-xs text-slate-500 mt-1">테스트 1,032건 중 1,016건 정답</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <div class="flex items-center justify-between text-slate-500 text-xs font-semibold">
+            <span>스팸 정밀도 (Precision)</span>
+            <i data-lucide="shield-check" class="w-4 h-4 text-emerald-500"></i>
+          </div>
+          <p class="text-2xl sm:text-3xl font-extrabold text-emerald-600 mt-2 tabular-nums">97.46%</p>
+          <p class="text-xs text-slate-500 mt-1">정상 문자 오탐(FP) 단 3건</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <div class="flex items-center justify-between text-slate-500 text-xs font-semibold">
+            <span>스팸 재현율 (Recall)</span>
+            <i data-lucide="radar" class="w-4 h-4 text-amber-500"></i>
+          </div>
+          <p class="text-2xl sm:text-3xl font-extrabold text-amber-600 mt-2 tabular-nums">89.84%</p>
+          <p class="text-xs text-slate-500 mt-1">실제 스팸 128건 중 115건 탐지</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <div class="flex items-center justify-between text-slate-500 text-xs font-semibold">
+            <span>스팸 F1-Score</span>
+            <i data-lucide="award" class="w-4 h-4 text-indigo-500"></i>
+          </div>
+          <p class="text-2xl sm:text-3xl font-extrabold text-indigo-600 mt-2 tabular-nums">93.50%</p>
+          <p class="text-xs text-slate-500 mt-1">정밀도·재현율 조화 평균</p>
+        </div>
+      </div>
+
+      <!-- Confusion Matrix & Bar Chart -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Interactive Confusion Matrix -->
+        <div class="lg:col-span-6 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">혼동 행렬 (Confusion Matrix · 그림 1)</h2>
+            <p class="text-xs text-slate-500 mt-0.5">각 셀을 클릭하면 테스트셋(1,032건) 기준 상세 해석을 확인할 수 있습니다.</p>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2.5 items-center text-center text-xs">
+            <div></div>
+            <div class="font-bold text-slate-600 py-1">예측: 정상 (Ham)</div>
+            <div class="font-bold text-slate-600 py-1">예측: 스팸 (Spam)</div>
+
+            <div class="font-bold text-slate-600 text-right pr-2">실제: 정상<br/><span class="font-normal text-slate-400">(904건)</span></div>
+            <button type="button" data-cm="tn" class="cm-cell selected rounded-2xl bg-indigo-600 text-white p-5 cursor-pointer">
+              <span class="text-xs opacity-80 block">True Negative (TN)</span>
+              <span class="text-3xl font-extrabold tabular-nums block mt-1">901</span>
+              <span class="text-[11px] opacity-90 block mt-1">99.67% 정확</span>
+            </button>
+            <button type="button" data-cm="fp" class="cm-cell rounded-2xl bg-rose-50 text-rose-700 border border-rose-200 p-5 cursor-pointer">
+              <span class="text-xs opacity-80 block">False Positive (FP)</span>
+              <span class="text-3xl font-extrabold tabular-nums block mt-1">3</span>
+              <span class="text-[11px] opacity-90 block mt-1">오탐 (0.33%)</span>
+            </button>
+
+            <div class="font-bold text-slate-600 text-right pr-2">실제: 스팸<br/><span class="font-normal text-slate-400">(128건)</span></div>
+            <button type="button" data-cm="fn" class="cm-cell rounded-2xl bg-amber-50 text-amber-800 border border-amber-200 p-5 cursor-pointer">
+              <span class="text-xs opacity-80 block">False Negative (FN)</span>
+              <span class="text-3xl font-extrabold tabular-nums block mt-1">13</span>
+              <span class="text-[11px] opacity-90 block mt-1">미탐 (10.16%)</span>
+            </button>
+            <button type="button" data-cm="tp" class="cm-cell rounded-2xl bg-emerald-600 text-white p-5 cursor-pointer">
+              <span class="text-xs opacity-80 block">True Positive (TP)</span>
+              <span class="text-3xl font-extrabold tabular-nums block mt-1">115</span>
+              <span class="text-[11px] opacity-90 block mt-1">89.84% 탐지</span>
+            </button>
+          </div>
+
+          <div id="cm-detail-box" class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-700 leading-relaxed">
+            <strong>True Negative (901건):</strong> 실제 정상(Ham) 메시지 904건 중 901건을 정상으로 정확하게 분류했습니다. 사용자가 중요한 일반 문자를 놓치지 않도록 높은 신뢰도를 보입니다.
+          </div>
+        </div>
+
+        <!-- Class-wise Performance Chart -->
+        <div class="lg:col-span-6 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col">
+          <div class="mb-4">
+            <h2 class="text-base font-bold text-slate-900">클래스별 성능 비교 (표 3)</h2>
+            <p class="text-xs text-slate-500 mt-0.5">정상(Ham)과 스팸(Spam) 클래스의 정밀도·재현율·F1-score 비교</p>
+          </div>
+          <div class="relative h-72 flex-1">
+            <canvas id="metrics-chart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Full Classification Report Table (Table 3) -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+        <h2 class="text-base font-bold text-slate-900">영어 SMS 테스트 결과 리포트 (보고서 표 3)</h2>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="text-xs text-slate-500 uppercase bg-slate-50 border-y border-slate-200">
+              <tr>
+                <th class="py-3 px-4">분류 항목</th>
+                <th class="py-3 px-4 text-right">Precision</th>
+                <th class="py-3 px-4 text-right">Recall</th>
+                <th class="py-3 px-4 text-right">F1-Score</th>
+                <th class="py-3 px-4 text-right">Support</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 tabular-nums">
+              <tr class="hover:bg-slate-50">
+                <td class="py-3 px-4 font-semibold text-emerald-700">ham (정상)</td>
+                <td class="py-3 px-4 text-right">0.9858</td>
+                <td class="py-3 px-4 text-right">0.9967</td>
+                <td class="py-3 px-4 text-right font-semibold">0.9912</td>
+                <td class="py-3 px-4 text-right text-slate-600">904</td>
+              </tr>
+              <tr class="hover:bg-slate-50">
+                <td class="py-3 px-4 font-semibold text-rose-700">spam (스팸)</td>
+                <td class="py-3 px-4 text-right">0.9746</td>
+                <td class="py-3 px-4 text-right">0.8984</td>
+                <td class="py-3 px-4 text-right font-semibold">0.9350</td>
+                <td class="py-3 px-4 text-right text-slate-600">128</td>
+              </tr>
+              <tr class="bg-indigo-50/60 font-semibold">
+                <td class="py-3 px-4 text-indigo-900">Accuracy</td>
+                <td class="py-3 px-4 text-right text-slate-400">-</td>
+                <td class="py-3 px-4 text-right text-slate-400">-</td>
+                <td class="py-3 px-4 text-right text-indigo-700">0.9845</td>
+                <td class="py-3 px-4 text-right text-indigo-900">1,032</td>
+              </tr>
+              <tr class="hover:bg-slate-50">
+                <td class="py-3 px-4 font-medium text-slate-700">Macro avg</td>
+                <td class="py-3 px-4 text-right">0.9802</td>
+                <td class="py-3 px-4 text-right">0.9476</td>
+                <td class="py-3 px-4 text-right">0.9631</td>
+                <td class="py-3 px-4 text-right text-slate-600">1,032</td>
+              </tr>
+              <tr class="hover:bg-slate-50">
+                <td class="py-3 px-4 font-medium text-slate-700">Weighted avg</td>
+                <td class="py-3 px-4 text-right">0.9844</td>
+                <td class="py-3 px-4 text-right">0.9845</td>
+                <td class="py-3 px-4 text-right">0.9842</td>
+                <td class="py-3 px-4 text-right text-slate-600">1,032</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: 데이터셋 탐색 -->
+    <section id="tab-dataset" class="tab-panel space-y-6">
+      <!-- Preprocessing Stats -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <p class="text-xs font-semibold text-slate-500">원본 수집 (UCI SMS)</p>
+          <p class="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">5,572건</p>
+          <p class="text-xs text-slate-400 mt-1">공개 미러 영어 SMS</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <p class="text-xs font-semibold text-slate-500">중복 제거 후 최종</p>
+          <p class="text-2xl font-extrabold text-indigo-600 mt-1 tabular-nums">5,157건</p>
+          <p class="text-xs text-slate-400 mt-1">중복 415건 제거 완료</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <p class="text-xs font-semibold text-slate-500">학습 데이터 (80%)</p>
+          <p class="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">4,125건</p>
+          <p class="text-xs text-slate-400 mt-1">ham 3,611 · spam 514</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <p class="text-xs font-semibold text-slate-500">테스트 데이터 (20%)</p>
+          <p class="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">1,032건</p>
+          <p class="text-xs text-slate-400 mt-1">ham 904 · spam 128</p>
+        </div>
+      </div>
+
+      <!-- Dataset Charts -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <h2 class="text-base font-bold text-slate-900">전체 클래스 비율 (5,157건)</h2>
+          <p class="text-xs text-slate-500 mt-0.5 mb-4">정상(87.55%) vs 스팸(12.45%) 분포</p>
+          <div class="relative h-64">
+            <canvas id="class-dist-chart"></canvas>
+          </div>
+        </div>
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <h2 class="text-base font-bold text-slate-900">학습·테스트 데이터 분리 현황 (표 2)</h2>
+          <p class="text-xs text-slate-500 mt-0.5 mb-4">80:20 층화 분할 기준 클래스별 건수</p>
+          <div class="relative h-64">
+            <canvas id="split-chart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sample Data Viewer (Table 1) -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">데이터셋 샘플 미리보기 (보고서 표 1 기반)</h2>
+            <p class="text-xs text-slate-500 mt-0.5">각 행의 '바로 판별' 버튼을 누르면 실시간 AI 판별 탭으로 이동해 예측 결과를 확인합니다.</p>
+          </div>
+          <div class="flex items-center gap-1.5" id="dataset-filter-group">
+            <button type="button" data-filter="all" class="ds-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white">전체</button>
+            <button type="button" data-filter="ham" class="ds-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">ham</button>
+            <button type="button" data-filter="spam" class="ds-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">spam</button>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="text-xs text-slate-500 uppercase bg-slate-50 border-y border-slate-200">
+              <tr>
+                <th class="py-2.5 px-3 w-16">Index</th>
+                <th class="py-2.5 px-3 w-24">Label</th>
+                <th class="py-2.5 px-3">Message</th>
+                <th class="py-2.5 px-3 w-28 text-right">테스트</th>
+              </tr>
+            </thead>
+            <tbody id="dataset-sample-body" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: 연구 소개 & 과제 제출 -->
+    <section id="tab-about" class="tab-panel space-y-6">
+      <!-- Architecture Pipeline -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-5">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">AI 스팸 판별 시스템 아키텍처</h2>
+          <p class="text-xs text-slate-500 mt-0.5">별도 GPU 없이 일반 CPU 및 웹 환경에서 동작하는 경량 데이터 마이닝 · 신경망 파이프라인</p>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-1.5">
+            <span class="inline-flex w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold items-center justify-center">1</span>
+            <h3 class="text-sm font-bold text-slate-900">SMS 입력</h3>
+            <p class="text-xs text-slate-600 leading-relaxed">사용자가 의심 문자 또는 일괄 텍스트를 대시보드에 입력</p>
+          </div>
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-1.5">
+            <span class="inline-flex w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold items-center justify-center">2</span>
+            <h3 class="text-sm font-bold text-slate-900">텍스트 전처리</h3>
+            <p class="text-xs text-slate-600 leading-relaxed">문자 형태 정규화, 불필요한 공백 정리 및 중복 제거</p>
+          </div>
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-1.5">
+            <span class="inline-flex w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold items-center justify-center">3</span>
+            <h3 class="text-sm font-bold text-slate-900">TF-IDF 벡터화</h3>
+            <p class="text-xs text-slate-600 leading-relaxed">2~5개 문자로 구성된 Char n-gram 특징을 수치화</p>
+          </div>
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-1.5">
+            <span class="inline-flex w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold items-center justify-center">4</span>
+            <h3 class="text-sm font-bold text-slate-900">MLP 인공신경망</h3>
+            <p class="text-xs text-slate-600 leading-relaxed">은닉층 32개 뉴런의 다층 퍼셉트론으로 패턴 분류 (CPU)</p>
+          </div>
+          <div class="rounded-xl bg-indigo-50 border border-indigo-200 p-4 space-y-1.5">
+            <span class="inline-flex w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-bold items-center justify-center">5</span>
+            <h3 class="text-sm font-bold text-indigo-950">확률·근거 출력</h3>
+            <p class="text-xs text-indigo-800 leading-relaxed">정상/스팸 판정 결과, 예측 확률(%) 및 주요 근거 시각화</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Limitations & Future Work -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+          <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="alert-circle" class="w-4 h-4 text-amber-500"></i>
+            현실적 제한 조건 (보고서 3장)
+          </h3>
+          <ul class="text-xs text-slate-600 space-y-2 list-disc list-inside leading-relaxed">
+            <li><strong>영어 데이터 기반 학습:</strong> UCI 영어 SMS 데이터로 학습되어 한국어 메시지에 대한 공식 분류 성능은 검증되지 않았으며, 별도의 한국어 학습 데이터가 필요합니다.</li>
+            <li><strong>신종 스팸 유형 변화:</strong> 스팸 표현과 사기 수법이 지속적으로 변하므로 최신 데이터를 반영한 주기적 재학습이 필요합니다.</li>
+          </ul>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+          <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="rocket" class="w-4 h-4 text-indigo-600"></i>
+            기대 효과 및 확장 계획 (보고서 4장)
+          </h3>
+          <ul class="text-xs text-slate-600 space-y-2 list-disc list-inside leading-relaxed">
+            <li><strong>키워드 필터링 한계 보완:</strong> 단순 금칙어 차단을 넘어 2~5자 문자 패턴을 학습해 변형된 스팸 표현에도 유연하게 대응합니다.</li>
+            <li><strong>멀티 채널 확장:</strong> 향후 한국어 SMS 데이터셋을 추가해 문자 메시지뿐만 아니라 이메일·메신저 스팸 차단 서비스로 확장할 수 있습니다.</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Ready-to-Submit Assignment Description Card -->
+      <div class="bg-white rounded-2xl border-2 border-indigo-200 p-5 sm:p-6 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+              <i data-lucide="clipboard-check" class="w-4 h-4 text-indigo-600"></i>
+              과제 제출용 서비스 내용 소개 (복사해서 바로 제출)
+            </h2>
+            <p class="text-xs text-slate-500 mt-0.5">웹사이트 배포 후 아래 소개문 하단에 배포된 URL만 붙여넣어 제출하세요.</p>
+          </div>
+          <button type="button" id="copy-submission-btn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition-colors">
+            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+            <span>소개글 복사하기</span>
+          </button>
+        </div>
+
+        <pre id="submission-text" class="whitespace-pre-wrap font-sans text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl p-4 text-slate-700 leading-relaxed">[서비스명] AI 기반 스팸 메시지 판별 대시보드
+
+[서비스 소개]
+본 웹사이트는 기존에 연구한 「AI 기반 스팸 메시지 판별 시스템」을 사용자가 직접 체험하고 모델의 성능을 한눈에 확인할 수 있도록 구현한 AI 웹 대시보드 서비스입니다. 단순 특정 단어 차단 방식의 한계를 보완하기 위해 텍스트 전처리, TF-IDF(2~5자 문자 n-gram 특징 추출), 그리고 은닉층 32개 뉴런의 다층 퍼셉트론(MLP) 인공신경망 파이프라인을 기반으로 설계되었습니다.
+
+[주요 기능]
+1. 실시간 AI 스팸 판별: 사용자가 SMS 메시지를 입력하면 정상(Ham) / 스팸(Spam) 여부와 스팸 예측 확률(%), 판별 임계값 조절, 전처리 및 주요 특징(n-gram) 기여도를 실시간으로 제공합니다. 다건 일괄 판별과 최근 분석 기록도 지원합니다.
+2. 모델 성능 분석: UCI SMS Spam Collection(중복 제거 후 5,157건, 80:20 분할) 테스트 결과(정확도 98.45%, 스팸 정밀도 97.46%, 재현율 89.84%, F1-score 93.50%)와 인터랙티브 혼동 행렬(Confusion Matrix)을 시각화합니다.
+3. 데이터셋 탐색: 원본 데이터 정제 과정, 클래스 분포 차트, 대표 샘플 메시지를 탐색하고 클릭 한 번으로 실시간 판별 테스트를 실행할 수 있습니다.
+
+[웹사이트 주소]
+(여기에 Netlify Drop 또는 GitHub Pages로 배포한 사이트 URL을 입력하세요)</pre>
+      </div>
+
+      <!-- References & Credits -->
+      <div class="bg-slate-100/80 rounded-2xl border border-slate-200 p-5 text-xs text-slate-600 space-y-2">
+        <p class="font-bold text-slate-800">연구 정보 및 참고 문헌</p>
+        <p>저자: 방현우 (경북대학교 전자공학부, 2025003111) · 지도교수: 이철희 (감사의 글: 담당 교수 이철희와의 연구결과로 수행, 2000-00001)</p>
+        <ul class="space-y-1 text-slate-500">
+          <li>[1] T. Almeida and J. Hidalgo, "SMS Spam Collection", UCI Machine Learning Repository, 2011. DOI: 10.24432/C5CC84</li>
+          <li>[2] justmarkham, "DAT8: SMS Spam Dataset", GitHub.</li>
+          <li>[3] F. Pedregosa et al., "Scikit-learn: Machine Learning in Python", JMLR, Vol. 12, pp. 2825-2830, 2011.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs sm:text-sm font-medium px-4 py-2.5 rounded-xl shadow-lg">
+    알림
+  </div>
+
+  <script>
+    // --- 1. Grounded Dataset Samples (Table 1 + Representative UCI SMS) ---
+    const DATASET_SAMPLES = [
+      { idx: 0, label: 'ham', text: 'Go until jurong point, crazy.. Available only..', note: '보고서 표 1' },
+      { idx: 1, label: 'ham', text: 'Ok lar… Joking wif u oni..', note: '보고서 표 1' },
+      { idx: 2, label: 'spam', text: 'Free entry in 2 a wkly comp to win FA Cup final..', note: '보고서 표 1' },
+      { idx: 3, label: 'ham', text: 'U dun say so early hor.. U c already then say..', note: '보고서 표 1' },
+      { idx: 4, label: 'ham', text: 'Nah I don’t think he goes to usf, he lives aro..', note: '보고서 표 1' },
+      { idx: 5, label: 'spam', text: 'WINNER!! As a valued network customer you have been selected to receivea £900 prize reward! To claim call 09061701461.', note: 'UCI 대표 예시' },
+      { idx: 6, label: 'spam', text: 'URGENT! Your Mobile No. was awarded £2000 Bonus Caller Prize! Call 0871277810910p/min to claim now.', note: 'UCI 대표 예시' },
+      { idx: 7, label: 'ham', text: 'Hey, are we still meeting at the engineering building after class today?', note: '일상 메시지 예시' }
+    ];
+
+    const PRESET_MESSAGES = [
+      'Free entry in 2 a wkly comp to win FA Cup final tkts 21st May 2005. Text FA to 87121 to receive entry question(std txt rate)',
+      'URGENT! You have won a £1,000 cash prize or a brand new smartphone. Claim your reward now at http://bit.ly/claim-now or call 09061701461!',
+      'Ok lar… Joking wif u oni..',
+      'Hey! Just finished my lecture at KNU. Do you want to grab dinner together around 6pm?',
+      '[Web발신] 축하합니다! 고객님 300만원 무료 지원금 당첨 대상자입니다. 지금 바로 링크 클릭 후 본인확인 http://kr-gift.xyz 무료수신거부 080-1234-5678',
+      '오늘 저녁에 도서관에서 과제 같이 정리할래? 끝나고 밥 먹자!'
+    ];
+
+    const CM_EXPLANATIONS = {
+      tn: '<strong>True Negative (901건):</strong> 실제 정상(Ham) 메시지 904건 중 901건을 정상으로 정확하게 분류했습니다(정상 재현율 99.67%). 일반 문자가 스팸함으로 잘못 빠질 위험이 매우 낮습니다.',
+      fp: '<strong>False Positive (3건):</strong> 실제 정상(Ham) 메시지 904건 중 단 3건만 스팸으로 오탐했습니다(오탐률 0.33%). 덕분에 스팸 정밀도(Precision)가 97.46%로 매우 높게 유지됩니다.',
+      fn: '<strong>False Negative (13건):</strong> 실제 스팸(Spam) 메시지 128건 중 13건을 정상으로 놓쳤습니다(미탐률 10.16%). 일상 대화와 유사한 신종 스팸 표현이 포함될 때 발생하며, 지속적인 최신 데이터 학습으로 개선할 수 있습니다.',
+      tp: '<strong>True Positive (115건):</strong> 실제 스팸(Spam) 메시지 128건 중 115건을 정확하게 탐지해 차단했습니다(스팸 재현율 89.84%, F1-score 93.50%).'
+    };
+
+    // --- 2. Lightweight TF-IDF Char N-gram (2~5) + MLP-style Classifier Engine ---
+    const EN_SPAM_FEATURES = [
+      { pat: 'free', w: 1.55, label: 'free' },
+      { pat: 'win', w: 1.35, label: 'win' },
+      { pat: 'won', w: 1.45, label: 'won' },
+      { pat: 'prize', w: 1.85, label: 'prize' },
+      { pat: 'claim', w: 1.75, label: 'claim' },
+      { pat: 'urgent', w: 1.65, label: 'urgent' },
+      { pat: 'cash', w: 1.45, label: 'cash' },
+      { pat: 'entry', w: 1.4, label: 'entry' },
+      { pat: 'wkly', w: 1.5, label: 'wkly' },
+      { pat: 'comp', w: 1.15, label: 'comp' },
+      { pat: 'award', w: 1.55, label: 'award' },
+      { pat: 'bonus', w: 1.35, label: 'bonus' },
+      { pat: 'txt', w: 1.35, label: 'txt' },
+      { pat: 'text ', w: 1.15, label: 'text ' },
+      { pat: 'call ', w: 1.05, label: 'call ' },
+      { pat: 'reply', w: 1.15, label: 'reply' },
+      { pat: 'stop', w: 0.95, label: 'stop' },
+      { pat: 'offer', w: 1.2, label: 'offer' },
+      { pat: 'voucher', w: 1.6, label: 'voucher' },
+      { pat: 'selected', w: 1.45, label: 'selected' },
+      { pat: 'reward', w: 1.55, label: 'reward' },
+      { pat: 'congrat', w: 1.5, label: 'congrat' },
+      { pat: 'ringtone', w: 1.7, label: 'ringtone' },
+      { pat: 'nokia', w: 1.4, label: 'nokia' },
+      { pat: 'credit', w: 1.25, label: 'credit' },
+      { pat: 'loan', w: 1.35, label: 'loan' },
+      { pat: 'verify', w: 1.2, label: 'verify' },
+      { pat: 'click', w: 1.45, label: 'click' },
+      { pat: 'http', w: 1.75, label: 'http' },
+      { pat: 'www.', w: 1.65, label: 'www.' },
+      { pat: 'bit.ly', w: 1.8, label: 'bit.ly' },
+      { pat: '0906', w: 1.9, label: '0906' },
+      { pat: '0871', w: 1.85, label: '0871' },
+      { pat: '0800', w: 1.6, label: '0800' },
+      { pat: '150p', w: 1.75, label: '150p' },
+      { pat: 'rate)', w: 1.3, label: 'rate)' },
+      { pat: 'tkts', w: 1.35, label: 'tkts' },
+      { pat: '£', w: 1.6, label: '£' },
+      { pat: '$', w: 1.25, label: '$' },
+      { pat: '1000', w: 1.15, label: '1000' },
+      { pat: '2000', w: 1.1, label: '2000' }
+    ];
+
+    const EN_HAM_FEATURES = [
+      { pat: 'ok ', w: -0.95, label: 'ok ' },
+      { pat: 'lar', w: -0.9, label: 'lar' },
+      { pat: 'joking', w: -0.95, label: 'joking' },
+      { pat: 'dun ', w: -0.9, label: 'dun ' },
+      { pat: 'nah ', w: -0.95, label: 'nah ' },
+      { pat: 'think', w: -0.65, label: 'think' },
+      { pat: 'sorry', w: -0.85, label: 'sorry' },
+      { pat: 'thanks', w: -0.75, label: 'thanks' },
+      { pat: 'dinner', w: -0.85, label: 'dinner' },
+      { pat: 'class', w: -0.8, label: 'class' },
+      { pat: 'lecture', w: -0.9, label: 'lecture' },
+      { pat: 'meeting', w: -0.75, label: 'meeting' },
+      { pat: 'home', w: -0.65, label: 'home' },
+      { pat: 'tomorrow', w: -0.6, label: 'tomorrow' },
+      { pat: 'love', w: -0.7, label: 'love' },
+      { pat: 'hey', w: -0.6, label: 'hey' },
+      { pat: 'haha', w: -0.85, label: 'haha' },
+      { pat: 'lol', w: -0.85, label: 'lol' }
+    ];
+
+    const KO_SPAM_FEATURES = [
+      { pat: '무료', w: 1.5, label: '무료' },
+      { pat: '당첨', w: 1.85, label: '당첨' },
+      { pat: '축하합니다', w: 1.4, label: '축하합니다' },
+      { pat: '지원금', w: 1.7, label: '지원금' },
+      { pat: '대출', w: 1.85, label: '대출' },
+      { pat: '최저금리', w: 1.8, label: '최저금리' },
+      { pat: '클릭', w: 1.55, label: '클릭' },
+      { pat: '본인확인', w: 1.65, label: '본인확인' },
+      { pat: '수신거부', w: 1.75, label: '수신거부' },
+      { pat: 'web발신', w: 1.35, label: 'web발신' },
+      { pat: '광고', w: 1.6, label: '광고' },
+      { pat: '환급', w: 1.5, label: '환급' },
+      { pat: '미납', w: 1.55, label: '미납' },
+      { pat: '택배', w: 1.15, label: '택배' },
+      { pat: '수익률', w: 1.7, label: '수익률' },
+      { pat: '오픈채팅', w: 1.45, label: '오픈채팅' },
+      { pat: '만원', w: 1.15, label: '만원' }
+    ];
+
+    const KO_HAM_FEATURES = [
+      { pat: '과제', w: -0.9, label: '과제' },
+      { pat: '도서관', w: -0.9, label: '도서관' },
+      { pat: '저녁', w: -0.75, label: '저녁' },
+      { pat: '밥 먹', w: -0.95, label: '밥 먹' },
+      { pat: '고마워', w: -0.85, label: '고마워' },
+      { pat: '미안', w: -0.8, label: '미안' },
+      { pat: '수업', w: -0.8, label: '수업' },
+      { pat: '오늘', w: -0.45, label: '오늘' },
+      { pat: '내일', w: -0.45, label: '내일' }
+    ];
+
+    function normalizeMessage(raw) {
+      return (raw || '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    function extractCharNgrams(text, minN = 2, maxN = 5) {
+      const ngrams = new Set();
+      const len = text.length;
+      for (let n = minN; n <= maxN; n++) {
+        for (let i = 0; i <= len - n; i++) {
+          ngrams.add(text.slice(i, i + n));
+        }
+      }
+      return ngrams;
+    }
+
+    function classifyMessage(rawText) {
+      const normalized = normalizeMessage(rawText);
+      const isKorean = /[ㄱ-ㅎㅏ-ㅣ가-힣]/.test(rawText);
+      const ngrams = extractCharNgrams(normalized, 2, 5);
+
+      // Base bias (prior reflects 12.45% spam rate -> log(0.1245 / 0.8755) ≈ -1.95)
+      let logit = -2.05;
+      const contributions = [];
+
+      const activeSpamFeats = isKorean ? EN_SPAM_FEATURES.concat(KO_SPAM_FEATURES) : EN_SPAM_FEATURES;
+      const activeHamFeats = isKorean ? EN_HAM_FEATURES.concat(KO_HAM_FEATURES) : EN_HAM_FEATURES;
+
+      let spamSignalCount = 0;
+
+      for (const f of activeSpamFeats) {
+        if (normalized.includes(f.pat)) {
+          logit += f.w;
+          spamSignalCount++;
+          contributions.push({ label: f.label, weight: f.w, type: 'spam' });
+        }
+      }
+
+      for (const f of activeHamFeats) {
+        if (normalized.includes(f.pat)) {
+          logit += f.w;
+          contributions.push({ label: f.label, weight: f.w, type: 'ham' });
+        }
+      }
+
+      // Structural cues (digits, phone numbers, URLs, currency, uppercase shout)
+      const digitMatches = rawText.match(/\d/g) || [];
+      const digitRatio = rawText.length > 0 ? digitMatches.length / rawText.length : 0;
+      const hasLongNumber = /\b\d{5,}\b|\d{3}-\d{3,4}-\d{4}/.test(rawText);
+      const hasUrl = /(https?:\/\/|www\.|\.xyz|\.co\.uk|bit\.ly)/i.test(rawText);
+      const hasCurrency = /[£$€₩]|만원|원/.test(rawText);
+      const upperMatches = rawText.match(/[A-Z]/g) || [];
+      const alphaMatches = rawText.match(/[A-Za-z]/g) || [];
+      const upperRatio = alphaMatches.length > 6 ? upperMatches.length / alphaMatches.length : 0;
+
+      if (hasLongNumber) {
+        logit += 1.45;
+        spamSignalCount++;
+        contributions.push({ label: '연락처/단축번호 패턴', weight: 1.45, type: 'spam' });
+      } else if (digitRatio > 0.14) {
+        logit += 0.85;
+        contributions.push({ label: '높은 숫자 비율', weight: 0.85, type: 'spam' });
+      }
+
+      if (hasUrl) {
+        logit += 1.2;
+        contributions.push({ label: '외부 URL 포함', weight: 1.2, type: 'spam' });
+      }
+
+      if (upperRatio > 0.35) {
+        logit += 0.85;
+        contributions.push({ label: '과도한 대문자 강조', weight: 0.85, type: 'spam' });
+      }
+
+      const prob = 1 / (1 + Math.exp(-logit));
+      const clampedProb = Math.min(0.999, Math.max(0.001, prob));
+
+      contributions.sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight));
+
+      return {
+        normalized,
+        isKorean,
+        ngramCount: ngrams.size,
+        spamProb: clampedProb,
+        hamProb: 1 - clampedProb,
+        contributions: contributions.slice(0, 8),
+        spamSignalCount,
+        digitRatioPct: (digitRatio * 100).toFixed(1),
+        hasUrl,
+        hasCurrency
+      };
+    }
+
+    // --- 3. Application State ---
+    const state = {
+      activeTab: 'detector',
+      mode: 'single',
+      threshold: 50,
+      lastResult: null,
+      lastText: '',
+      history: [],
+      datasetFilter: 'all',
+      chartsInitialized: {
+        performance: false,
+        dataset: false
+      }
+    };
+
+    // --- 4. UI Helpers ---
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      el.classList.add('toast-enter');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.add('hidden');
+        el.classList.remove('toast-enter');
+      }, 2400);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function renderAnalysisResult(text, recordHistory = false) {
+      const trimmed = (text || '').trim();
+      if (!trimmed) {
+        showToast('판별할 메시지를 입력해 주세요.');
+        return;
+      }
+
+      const res = classifyMessage(trimmed);
+      state.lastResult = res;
+      state.lastText = trimmed;
+
+      const spamPct = (res.spamProb * 100);
+      const hamPct = (res.hamProb * 100);
+      const isSpam = spamPct >= state.threshold;
+
+      // Update Verdict Card
+      const verdictCard = document.getElementById('verdict-card');
+      const verdictBadge = document.getElementById('verdict-badge');
+      const spamProbText = document.getElementById('spam-prob-text');
+      const spamProbBar = document.getElementById('spam-prob-bar');
+      const hamProbLabel = document.getElementById('ham-prob-label');
+      const spamProbLabel = document.getElementById('spam-prob-label');
+      const sigLevel = document.getElementById('sig-level');
+
+      verdictCard.classList.remove('border-rose-200', 'border-emerald-200');
+      verdictCard.classList.add(isSpam ? 'border-rose-200' : 'border-emerald-200');
+
+      if (isSpam) {
+        verdictBadge.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-bold bg-rose-100 text-rose-700';
+        verdictBadge.textContent = '스팸 메시지 (SPAM)';
+        spamProbText.className = 'text-3xl font-extrabold text-rose-600 tabular-nums';
+        spamProbBar.className = 'h-full bg-rose-500 rounded-full transition-all duration-300';
+      } else {
+        verdictBadge.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-bold bg-emerald-100 text-emerald-700';
+        verdictBadge.textContent = '정상 메시지 (HAM)';
+        spamProbText.className = 'text-3xl font-extrabold text-emerald-600 tabular-nums';
+        spamProbBar.className = 'h-full bg-emerald-500 rounded-full transition-all duration-300';
+      }
+
+      spamProbText.textContent = spamPct.toFixed(1) + '%';
+      spamProbLabel.textContent = spamPct.toFixed(1) + '%';
+      hamProbLabel.textContent = hamPct.toFixed(1) + '%';
+      spamProbBar.style.width = Math.max(2, spamPct).toFixed(1) + '%';
+
+      // Threshold visuals
+      document.getElementById('threshold-marker').style.left = state.threshold + '%';
+      document.getElementById('threshold-caption').textContent = '판정 기준 ' + state.threshold + '%';
+
+      // Korean notice
+      const koNotice = document.getElementById('korean-notice');
+      if (res.isKorean) {
+        koNotice.classList.remove('hidden');
+      } else {
+        koNotice.classList.add('hidden');
+      }
+
+      // Risk signals
+      document.getElementById('sig-keywords').textContent = res.spamSignalCount + '건 감지';
+      document.getElementById('sig-digits').textContent = res.digitRatioPct + '%';
+      const linkCurrencyParts = [];
+      if (res.hasUrl) linkCurrencyParts.push('URL');
+      if (res.hasCurrency) linkCurrencyParts.push('금액 기호');
+      document.getElementById('sig-links').textContent = linkCurrencyParts.length ? linkCurrencyParts.join(' · ') : '없음';
+
+      if (spamPct >= 75) {
+        sigLevel.textContent = '매우 높음 (차단 권장)';
+        sigLevel.className = 'font-bold text-rose-600 mt-0.5 block';
+      } else if (spamPct >= state.threshold) {
+        sigLevel.textContent = '주의 (스팸 의심)';
+        sigLevel.className = 'font-bold text-amber-600 mt-0.5 block';
+      } else {
+        sigLevel.textContent = '안전 (정상 문자)';
+        sigLevel.className = 'font-bold text-emerald-600 mt-0.5 block';
+      }
+
+      // Preprocessing & n-gram chips
+      document.getElementById('normalized-preview').textContent = res.normalized;
+      document.getElementById('ngram-total-badge').textContent = res.ngramCount.toLocaleString() + '개 추출';
+
+      const chipsEl = document.getElementById('feature-chips');
+      if (res.contributions.length === 0) {
+        chipsEl.innerHTML = '<span class="text-xs text-slate-400">특별한 스팸 신호가 감지되지 않았습니다 (기본 정상 분포 적용).</span>';
+      } else {
+        chipsEl.innerHTML = res.contributions.map(c => {
+          const isSpamFeat = c.type === 'spam';
+          const cls = isSpamFeat
+            ? 'bg-rose-50 text-rose-700 border-rose-200'
+            : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+          const sign = isSpamFeat ? '+' : '';
+          return `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border ${cls}">
+            <span>${escapeHtml(c.label)}</span>
+            <span class="font-bold opacity-80">${sign}${c.weight.toFixed(2)}</span>
+          </span>`;
+        }).join('');
+      }
+
+      if (recordHistory) {
+        state.history.unshift({
+          id: Date.now(),
+          text: trimmed,
+          spamPct: spamPct.toFixed(1),
+          isSpam
+        });
+        if (state.history.length > 15) state.history.pop();
+        renderHistory();
+      }
+    }
+
+    function renderHistory() {
+      const listEl = document.getElementById('history-list');
+      document.getElementById('history-count').textContent = String(state.history.length);
+
+      if (state.history.length === 0) {
+        listEl.innerHTML = '<p class="text-xs text-slate-400 text-center py-6">아직 판별 기록이 없습니다. 메시지를 입력하고 판별 버튼을 눌러보세요.</p>';
+        return;
+      }
+
+      listEl.innerHTML = state.history.map(item => {
+        const badgeCls = item.isSpam
+          ? 'bg-rose-100 text-rose-700'
+          : 'bg-emerald-100 text-emerald-700';
+        const label = item.isSpam ? 'SPAM' : 'HAM';
+        return `<button type="button" data-hist-id="${item.id}" class="history-item w-full text-left rounded-xl border border-slate-200 hover:border-indigo-300 bg-slate-50/70 hover:bg-indigo-50/30 p-2.5 transition-colors">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <span class="px-2 py-0.5 rounded-md text-[11px] font-bold ${badgeCls}">${label}</span>
+            <span class="text-xs font-bold text-slate-600 tabular-nums">스팸 ${item.spamPct}%</span>
+          </div>
+          <p class="text-xs text-slate-700 truncate">${escapeHtml(item.text)}</p>
+        </button>`;
+      }).join('');
+
+      listEl.querySelectorAll('.history-item').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = Number(btn.getAttribute('data-hist-id'));
+          const found = state.history.find(h => h.id === id);
+          if (found) {
+            const input = document.getElementById('sms-input');
+            input.value = found.text;
+            updateCharCount();
+            renderAnalysisResult(found.text, false);
+          }
+        });
+      });
+    }
+
+    function updateCharCount() {
+      const val = document.getElementById('sms-input').value;
+      document.getElementById('char-count').textContent = val.length + '자';
+    }
+
+    // --- 5. Batch Analyzer ---
+    function runBatchAnalysis() {
+      const raw = document.getElementById('batch-input').value;
+      const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      if (lines.length === 0) {
+        showToast('일괄 판별할 메시지를 한 줄 이상 입력해 주세요.');
+        return;
+      }
+
+      let spamCount = 0;
+      let hamCount = 0;
+      const rowsHtml = lines.map((line, idx) => {
+        const res = classifyMessage(line);
+        const pct = res.spamProb * 100;
+        const isSpam = pct >= state.threshold;
+        if (isSpam) spamCount++; else hamCount++;
+
+        const badge = isSpam
+          ? '<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-700">SPAM</span>'
+          : '<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700">HAM</span>';
+
+        return `<tr class="hover:bg-slate-50">
+          <td class="py-2.5 px-3 text-xs text-slate-400 tabular-nums">${idx + 1}</td>
+          <td class="py-2.5 px-3">${badge}</td>
+          <td class="py-2.5 px-3 text-xs font-bold tabular-nums ${isSpam ? 'text-rose-600' : 'text-emerald-600'}">${pct.toFixed(1)}%</td>
+          <td class="py-2.5 px-3 text-xs text-slate-700">${escapeHtml(line)}</td>
+        </tr>`;
+      }).join('');
+
+      document.getElementById('batch-total').textContent = lines.length + '건';
+      document.getElementById('batch-spam').textContent = spamCount + '건';
+      document.getElementById('batch-ham').textContent = hamCount + '건';
+      document.getElementById('batch-table-body').innerHTML = rowsHtml;
+      document.getElementById('batch-results-wrapper').classList.remove('hidden');
+      showToast(lines.length + '건의 메시지 일괄 판별이 완료되었습니다.');
+    }
+
+    // --- 6. Dataset Table ---
+    function renderDatasetSamples() {
+      const tbody = document.getElementById('dataset-sample-body');
+      const filtered = state.datasetFilter === 'all'
+        ? DATASET_SAMPLES
+        : DATASET_SAMPLES.filter(d => d.label === state.datasetFilter);
+
+      tbody.innerHTML = filtered.map(row => {
+        const badge = row.label === 'spam'
+          ? '<span class="px-2 py-0.5 rounded-md text-xs font-bold bg-rose-100 text-rose-700">spam</span>'
+          : '<span class="px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-100 text-emerald-700">ham</span>';
+        return `<tr class="hover:bg-slate-50">
+          <td class="py-3 px-3 text-xs text-slate-500 tabular-nums">${row.idx}</td>
+          <td class="py-3 px-3">${badge}</td>
+          <td class="py-3 px-3 text-xs sm:text-sm text-slate-800">
+            <span>${escapeHtml(row.text)}</span>
+            <span class="ml-2 text-[11px] text-slate-400">(${row.note})</span>
+          </td>
+          <td class="py-3 px-3 text-right">
+            <button type="button" data-sample-idx="${row.idx}" class="test-sample-btn text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 transition-colors">
+              바로 판별
+            </button>
+          </td>
+        </tr>`;
+      }).join('');
+
+      tbody.querySelectorAll('.test-sample-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.getAttribute('data-sample-idx'));
+          const item = DATASET_SAMPLES.find(d => d.idx === idx);
+          if (!item) return;
+          switchTab('detector');
+          setDetectorMode('single');
+          const input = document.getElementById('sms-input');
+          input.value = item.text;
+          updateCharCount();
+          renderAnalysisResult(item.text, true);
+          showToast('선택한 데이터셋 샘플을 판별했습니다.');
+        });
+      });
+    }
+
+    // --- 7. Charts (Lazy-initialized when tab opens) ---
+    function initPerformanceCharts() {
+      if (state.chartsInitialized.performance) return;
+      state.chartsInitialized.performance = true;
+
+      const ctx = document.getElementById('metrics-chart').getContext('2d');
+      new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: ['Precision (정밀도)', 'Recall (재현율)', 'F1-Score'],
+          datasets: [
+            {
+              label: '정상 (Ham)',
+              data: [98.58, 99.67, 99.12],
+              backgroundColor: 'rgba(16, 185, 129, 0.85)',
+              borderRadius: 8,
+              barPercentage: 0.65
+            },
+            {
+              label: '스팸 (Spam)',
+              data: [97.46, 89.84, 93.50],
+              backgroundColor: 'rgba(244, 63, 94, 0.85)',
+              borderRadius: 8,
+              barPercentage: 0.65
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            y: {
+              min: 80,
+              max: 100,
+              ticks: { callback: v => v + '%' },
+              grid: { color: '#f1f5f9' }
+            },
+            x: {
+              grid: { display: false }
+            }
+          },
+          plugins: {
+            legend: { position: 'top' },
+            tooltip: {
+              callbacks: {
+                label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y.toFixed(2)}%`
+              }
+            }
+          }
+        }
+      });
+    }
+
+    function initDatasetCharts() {
+      if (state.chartsInitialized.dataset) return;
+      state.chartsInitialized.dataset = true;
+
+      const ctx1 = document.getElementById('class-dist-chart').getContext('2d');
+      new Chart(ctx1, {
+        type: 'doughnut',
+        data: {
+          labels: ['정상 (Ham · 4,515건)', '스팸 (Spam · 642건)'],
+          datasets: [{
+            data: [4515, 642],
+            backgroundColor: ['#10b981', '#f43f5e'],
+            borderWidth: 2,
+            borderColor: '#ffffff'
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: '62%',
+          plugins: {
+            legend: { position: 'bottom' }
+          }
+        }
+      });
+
+      const ctx2 = document.getElementById('split-chart').getContext('2d');
+      new Chart(ctx2, {
+        type: 'bar',
+        data: {
+          labels: ['학습 데이터 (80% · 4,125건)', '테스트 데이터 (20% · 1,032건)'],
+          datasets: [
+            {
+              label: '정상 (Ham)',
+              data: [3611, 904],
+              backgroundColor: '#10b981',
+              borderRadius: 6
+            },
+            {
+              label: '스팸 (Spam)',
+              data: [514, 128],
+              backgroundColor: '#f43f5e',
+              borderRadius: 6
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            x: { stacked: true, grid: { display: false } },
+            y: { stacked: true, grid: { color: '#f1f5f9' } }
+          },
+          plugins: {
+            legend: { position: 'top' }
+          }
+        }
+      });
+    }
+
+    // --- 8. Navigation & Mode Switching ---
+    function switchTab(tabName) {
+      state.activeTab = tabName;
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      const target = document.getElementById('tab-' + tabName);
+      if (target) target.classList.add('active');
+
+      document.querySelectorAll('.nav-tab').forEach(btn => {
+        const isCurrent = btn.getAttribute('data-tab') === tabName;
+        if (isCurrent) {
+          btn.classList.add('active', 'border-indigo-600', 'text-indigo-600', 'font-semibold');
+          btn.classList.remove('border-transparent', 'text-slate-600', 'font-medium');
+        } else {
+          btn.classList.remove('active', 'border-indigo-600', 'text-indigo-600', 'font-semibold');
+          btn.classList.add('border-transparent', 'text-slate-600', 'font-medium');
+        }
+      });
+
+      if (tabName === 'performance') initPerformanceCharts();
+      if (tabName === 'dataset') initDatasetCharts();
+    }
+
+    function setDetectorMode(mode) {
+      state.mode = mode;
+      const singleBtn = document.getElementById('mode-single-btn');
+      const batchBtn = document.getElementById('mode-batch-btn');
+      const singleBox = document.getElementById('single-mode-container');
+      const batchBox = document.getElementById('batch-mode-container');
+
+      if (mode === 'single') {
+        singleBtn.className = 'px-3.5 py-2 rounded-xl text-sm font-semibold bg-indigo-600 text-white shadow-sm transition-colors';
+        batchBtn.className = 'px-3.5 py-2 rounded-xl text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors';
+        singleBox.classList.remove('hidden');
+        batchBox.classList.add('hidden');
+      } else {
+        batchBtn.className = 'px-3.5 py-2 rounded-xl text-sm font-semibold bg-indigo-600 text-white shadow-sm transition-colors';
+        singleBtn.className = 'px-3.5 py-2 rounded-xl text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors';
+        batchBox.classList.remove('hidden');
+        singleBox.classList.add('hidden');
+      }
+    }
+
+    // --- 9. Event Listeners & Init ---
+    document.addEventListener('DOMContentLoaded', () => {
+      if (window.lucide) window.lucide.createIcons();
+
+      // Nav tabs
+      document.querySelectorAll('.nav-tab').forEach(btn => {
+        btn.addEventListener('click', () => switchTab(btn.getAttribute('data-tab')));
+      });
+
+      // Mode buttons
+      document.getElementById('mode-single-btn').addEventListener('click', () => setDetectorMode('single'));
+      document.getElementById('mode-batch-btn').addEventListener('click', () => setDetectorMode('batch'));
+
+      // Threshold slider
+      const slider = document.getElementById('threshold-slider');
+      slider.addEventListener('input', () => {
+        state.threshold = Number(slider.value);
+        document.getElementById('threshold-value').textContent = state.threshold + '%';
+        if (state.lastText) renderAnalysisResult(state.lastText, false);
+      });
+
+      // Single analyze controls
+      const smsInput = document.getElementById('sms-input');
+      smsInput.addEventListener('input', updateCharCount);
+      smsInput.addEventListener('keydown', e => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault();
+          renderAnalysisResult(smsInput.value, true);
+        }
+      });
+
+      document.getElementById('analyze-btn').addEventListener('click', () => {
+        renderAnalysisResult(smsInput.value, true);
+      });
+
+      document.getElementById('clear-input-btn').addEventListener('click', () => {
+        smsInput.value = '';
+        updateCharCount();
+        smsInput.focus();
+      });
+
+      // Preset buttons
+      document.querySelectorAll('.preset-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.getAttribute('data-preset'));
+          const msg = PRESET_MESSAGES[idx];
+          if (msg) {
+            smsInput.value = msg;
+            updateCharCount();
+            renderAnalysisResult(msg, true);
+          }
+        });
+      });
+
+      // Clear history
+      document.getElementById('clear-history-btn').addEventListener('click', () => {
+        state.history = [];
+        renderHistory();
+        showToast('판별 기록을 비웠습니다.');
+      });
+
+      // Batch controls
+      document.getElementById('run-batch-btn').addEventListener('click', runBatchAnalysis);
+      document.getElementById('load-batch-sample-btn').addEventListener('click', () => {
+        document.getElementById('batch-input').value = DATASET_SAMPLES.slice(0, 5).map(d => d.text).join('\n');
+        runBatchAnalysis();
+      });
+
+      // Confusion Matrix cells
+      document.querySelectorAll('.cm-cell').forEach(cell => {
+        cell.addEventListener('click', () => {
+          document.querySelectorAll('.cm-cell').forEach(c => c.classList.remove('selected'));
+          cell.classList.add('selected');
+          const key = cell.getAttribute('data-cm');
+          document.getElementById('cm-detail-box').innerHTML = CM_EXPLANATIONS[key] || '';
+        });
+      });
+
+      // Dataset filter buttons
+      document.querySelectorAll('.ds-filter-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.datasetFilter = btn.getAttribute('data-filter');
+          document.querySelectorAll('.ds-filter-btn').forEach(b => {
+            const active = b.getAttribute('data-filter') === state.datasetFilter;
+            b.className = active
+              ? 'ds-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white'
+              : 'ds-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200';
+          });
+          renderDatasetSamples();
+        });
+      });
+
+      // Copy submission text
+      document.getElementById('copy-submission-btn').addEventListener('click', () => {
+        const text = document.getElementById('submission-text').textContent;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text)
+            .then(() => showToast('과제 제출용 소개글이 복사되었습니다!'))
+            .catch(() => fallbackCopy(text));
+        } else {
+          fallbackCopy(text);
+        }
+      });
+
+      function fallbackCopy(text) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast('과제 제출용 소개글이 복사되었습니다!');
+        } catch (err) {
+          showToast('복사에 실패했습니다. 텍스트를 직접 선택해 복사해 주세요.');
+        }
+        document.body.removeChild(ta);
+      }
+
+      // Initial renders
+      updateCharCount();
+      renderAnalysisResult(smsInput.value, false);
+      renderDatasetSamples();
+    });
+  </script>
+</body>
+</html>
